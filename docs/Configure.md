@@ -1,6 +1,6 @@
 # Configure
 
-This guide covers everything the bot needs before it can run. You create the bot in Discord, invite it to your server, set up the invite channel, and fill in the `.env` file. Then follow [Install](Install.md) to run the bot on your computer, or [Deploy](Deploy.md) to run it on a server.
+This guide covers everything the bot needs before it can run. You create the bot in Discord, invite it to your server, set up the invite channel and the Community Builder role, and fill in the `.env` file. Then follow [Install](Install.md) to run the bot on your computer, or [Deploy](Deploy.md) to run it on a server.
 
 ## 1. Create the bot in Discord
 
@@ -19,7 +19,7 @@ You need the **Manage Server** permission on the server.
 Open this link, with your Application ID in place of `APPLICATION_ID`:
 
 ```
-https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot&permissions=84993
+https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot&permissions=268520449
 ```
 
 Choose your server, leave every permission ticked, and click **Authorize**.
@@ -33,6 +33,7 @@ The number at the end of the link grants exactly these permissions. If you build
 | Embed Links | Formatting the panel, the leaderboard and members' invitations as embeds |
 | Read Message History | Finding the panel it posted before it restarted |
 | Create Invite | Creating each invitation's link |
+| Manage Roles | Giving members the Community Builder role (step 4) |
 
 The bot needs one more permission, **Manage Channel**, but only in the invite channel. Step 3 grants it there, instead of in every channel of the server.
 
@@ -49,7 +50,20 @@ Members send invitations from one text channel, the **invite channel**: for exam
    - The others are needed because a permission denied to @everyone in a channel, or in its category, is denied to the bot too, even though its role has it for the whole server. Allowing them to the bot's role in the channel overrides that. Without it, a channel where @everyone can't send messages is one where the bot can't post its panel either.
 4. In Discord, open **User Settings > Advanced** and turn on **Developer Mode**. Then right-click the channel and choose **Copy Channel ID**. This is your `INVITE_CHANNEL_ID`.
 
-## 4. Fill in the .env file
+## 4. Set up the Community Builder role
+
+The bot gives the **Community Builder** role to a member once more than 20 people have joined with their invitations. It gives the role once and remembers that it did: if you take the role away from someone, the bot doesn't give it back. To go without the role, skip this step and leave `COMMUNITY_BUILDER_ROLE_ID` empty.
+
+1. Open **Server Settings > Roles**, click **Create Role**, name it "Community Builder" and save. You can choose another name: the bot finds the role by its ID. The bot gives the role without asking anyone, so don't give it a permission you wouldn't give every such member.
+2. In the list of roles, drag the bot's role (it has the bot's name) **above** Community Builder. Discord lets a member, bots included, give only the roles below their own highest role.
+3. Click the bot's role and check that **Manage Roles** is on under **Permissions**. The invite link in step 2 turns it on. If you invited the bot with an older link, turn it on here. Channel permissions don't affect it.
+4. Right-click Community Builder in the list and choose **Copy Role ID**. (This needs Developer Mode, from step 3.4.) This is your `COMMUNITY_BUILDER_ROLE_ID`.
+
+Manage Roles lets the bot give and take any role below its own. The bot only ever gives the Community Builder role.
+
+If members already earned the role before you set it up, the bot gives it to them the next time it starts.
+
+## 5. Fill in the .env file
 
 The bot reads its settings from a file named `.env` in the folder it is started from. In the bot's folder, copy `.env.example` to `.env` and fill in the values:
 
@@ -57,6 +71,7 @@ The bot reads its settings from a file named `.env` in the folder it is started 
 |---|---|---|
 | `DISCORD_TOKEN` | Yes | The token from step 1. |
 | `INVITE_CHANNEL_ID` | Yes | The invite channel's ID from step 3. |
+| `COMMUNITY_BUILDER_ROLE_ID` | No | The Community Builder role's ID from step 4. Leave it empty and nobody is given the role. |
 | `DATABASE_PATH` | No | Where the bot keeps its SQLite database file. The default is `bot.db` in the folder the bot is started from. The bot creates the file, but the folder must already exist. |
 
 For example:
@@ -64,6 +79,7 @@ For example:
 ```sh
 DISCORD_TOKEN=your-bot-token
 INVITE_CHANNEL_ID=123456789012345678
+COMMUNITY_BUILDER_ROLE_ID=234567890123456789
 DATABASE_PATH=/opt/invitebot/bot.db
 ```
 
@@ -72,7 +88,7 @@ DATABASE_PATH=/opt/invitebot/bot.db
 - Restart the bot after you change `.env`.
 - If you change `INVITE_CHANNEL_ID` later, invitations already sent keep links to the old channel. The bot can no longer see those links, so when it restarts it cancels the invitations, and anyone who joins with one isn't counted. Delete the old links under Server Settings > Invites.
 
-## 5. Check the settings
+## 6. Check the settings
 
 When the bot starts, it checks the settings and stops if one is wrong:
 
@@ -80,6 +96,7 @@ When the bot starts, it checks the settings and stops if one is wrong:
 |---|---|
 | `DISCORD_TOKEN is not set. Add the bot's token to the .env file.` | Add the token. Check that the file is named `.env` and is in the folder you start the bot from. |
 | `INVITE_CHANNEL_ID must be the numeric ID of the text channel for invitations.` | Paste the channel ID only: digits, with no quotes or `#`. |
+| `COMMUNITY_BUILDER_ROLE_ID must be the numeric ID of the Community Builder role, or left empty.` | Paste the role ID only: digits, with no quotes, `@` or role name. |
 | `Turn on the Server Members Intent in the Discord Developer Portal ...` | Do step 1.5, then start the bot again. |
 | `Improper token has been passed.` | The token is wrong, or it was reset. Copy a new one from the **Bot** page. |
 
@@ -90,14 +107,21 @@ Once the bot is connected, it logs one of these:
 
 It also logs `The bot is missing these permissions in '<name>': ...` if it lacks any permission it needs in the invite channel. Allow them to the bot's role in the channel's permissions, as in step 3, and restart the bot.
 
+For the Community Builder role, it logs one of these:
+
+- `Giving 'Community Builder' to members once more than 20 people joined with their invitations`: the role is set up.
+- `COMMUNITY_BUILDER_ROLE_ID is not set, so nobody is given the Community Builder role`: leave it like that if you don't want the role, or do step 4.
+- `The bot can't give the Community Builder role: ...`, followed by what to change: the ID is not a role in the server, the bot's role lacks Manage Roles, or the bot's role is not above Community Builder. Fix it as in step 4 and restart the bot. It then gives the role to everyone who has earned it.
+
 ## Fixed settings
 
-These are set in code, in `bot/core/domain/invitation.py`, not in `.env`:
+These are set in code, in `bot/core/domain/invitation.py` and `bot/core/domain/community_builder.py`, not in `.env`:
 
 | Setting | Value | What it is |
 |---|---|---|
 | `INVITATION_LIFETIME` | 7 days | How long a link works. Discord allows at most 7 days for a link that expires. |
 | `MAX_WAITING_INVITATIONS` | 10 | How many invitations a member can have waiting at once. |
 | `INVITEE_NAME_MAX_LENGTH` | 100 | The longest name a member can type for the person they invite. The database also checks it, in `dbscript.sql`. |
+| `COMMUNITY_BUILDER_THRESHOLD` | 20 | A member gets the Community Builder role once more than this many people have joined with their invitations: with the 21st. |
 
 The panel shows the top 10 inviters (`PANEL_TOP` in `bot/adapters/driving/discord/ui/panel.py`), and My invitations lists the 15 most recent (`SHOWN` in `ui/my_invitations.py`).

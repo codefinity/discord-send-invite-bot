@@ -1,4 +1,4 @@
-"""Port for storing the invitations members send, and what became of them."""
+"""Port for storing the invitations members send, what became of them, and who earned the Community Builder role."""
 
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -44,3 +44,11 @@ class InvitationRepository(ABC):
     @abstractmethod
     async def mark_cancelled(self, code: str, *, at: datetime) -> bool:
         """Record that the invitation was cancelled, if it is still waiting. Return whether it was."""
+
+    @abstractmethod
+    async def list_community_builders(self, guild_id: int) -> set[int]:
+        """Return the members the bot has given the Community Builder role in the server."""
+
+    @abstractmethod
+    async def add_community_builder(self, guild_id: int, member_id: int, *, at: datetime) -> None:
+        """Record that the bot gave the member the Community Builder role. Does nothing if it already had."""

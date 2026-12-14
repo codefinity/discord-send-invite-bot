@@ -10,10 +10,15 @@ from collections.abc import Awaitable
 
 import discord
 
-from bot.adapters.driving.discord.permissions import bot_role_name, permission_problems
+from bot.adapters.driving.discord.permissions import (
+    bot_role_name,
+    permission_problems,
+    role_problems,
+)
 from bot.adapters.driving.discord.ui.joins import announce_join
 from bot.adapters.driving.discord.ui.panel import Panel, PanelView
 from bot.adapters.driving.discord.use_cases import UseCases
+from bot.core.domain.community_builder import COMMUNITY_BUILDER_THRESHOLD
 from bot.core.ports.driving.commands.housekeeping import RecordJoinRequest
 
 log = logging.getLogger(__name__)
@@ -22,7 +27,7 @@ MISSING_PERMISSION = "the bot is missing a permission in the invite channel (see
 
 
 class InviteClient(discord.Client):
-    def __init__(self, *, invite_channel_id: int) -> None:
+    def __init__(self, *, invite_channel_id: int, community_builder_role_id: int | None) -> None:
         intents = discord.Intents.none()
         intents.guilds = True  # channels, and the bot's own permissions in them
         intents.members = True  # members joining (privileged: turn it on in the Developer Portal)
@@ -30,6 +35,7 @@ class InviteClient(discord.Client):
         # No message pings anyone unless it says so (see ui/joins.py).
         super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none())
         self.invite_channel_id = invite_channel_id
+        self.community_builder_role_id = community_builder_role_id  # None: nobody is given it
         self.panel = Panel(self)
         self._use_cases: UseCases | None = None
 
@@ -73,12 +79,38 @@ class InviteClient(discord.Client):
                 "\n".join(f"  - {problem}" for problem in problems),
                 bot_role_name(channel.guild, channel.guild.me),
             )
+        self._check_community_builder_role(channel.guild)
 
-        # Links may have been used or deleted while the bot was offline.
+        # Links may have been used or deleted while the bot was offline. This
+        # also gives the Community Builder role to anyone who earned it then.
         await _log_failure(
             "reconcile invitations", self.use_cases.reconcile_invitations.execute(channel.guild.id)
         )
         await self.panel.update()
+
+    def _check_community_builder_role(self, guild: discord.Guild) -> None:
+        """Log whether the bot can give the Community Builder role, and what to change if not."""
+        if self.community_builder_role_id is None:
+            log.warning(
+                "COMMUNITY_BUILDER_ROLE_ID is not set, so nobody is given the Community Builder "
+                "role (docs/Configure.md, step 4)"
+            )
+            return
+        problems = role_problems(guild, guild.me, self.community_builder_role_id)
+        if problems:
+            log.error(
+                "The bot can't give the Community Builder role:\n%s\n"
+                "Fix it and restart the bot: it then gives the role to everyone who has earned it "
+                "(docs/Configure.md, step 4).",
+                "\n".join(f"  - {problem}" for problem in problems),
+            )
+            return
+        role = guild.get_role(self.community_builder_role_id)
+        log.info(
+            "Giving %r to members once more than %d people joined with their invitations",
+            role.name if role else self.community_builder_role_id,
+            COMMUNITY_BUILDER_THRESHOLD,
+        )
 
     async def on_member_join(self, member: discord.Member) -> None:
         channel = self.invite_channel()
@@ -95,7 +127,10 @@ class InviteClient(discord.Client):
             log.exception("Could not record how %s joined", member)
             return
         if joined is not None:
-            await _log_failure("announce a join", announce_join(channel, joined))
+            await _log_failure(
+                "announce a join",
+                announce_join(channel, joined, community_builder_role_id=self.community_builder_role_id),
+            )
         # The announcement goes below the panel, so the panel moves under it.
         # Even without one, several invitations may have been joined at once.
         await self.panel.update(to_bottom=joined is not None)

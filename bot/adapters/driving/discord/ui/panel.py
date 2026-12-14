@@ -17,6 +17,7 @@ from bot.adapters.driving.discord.ui.leaderboard import leaderboard_text, show_l
 from bot.adapters.driving.discord.ui.messages import report_failure
 from bot.adapters.driving.discord.ui.my_invitations import show_my_invitations
 from bot.adapters.driving.discord.ui.send_invitation import open_invitation_modal
+from bot.core.domain.community_builder import COMMUNITY_BUILDER_THRESHOLD
 from bot.core.domain.invitation import INVITATION_LIFETIME, MAX_WAITING_INVITATIONS
 from bot.core.ports.driving.queries.leaderboard import GetLeaderboardRequest, Leaderboard
 
@@ -61,21 +62,30 @@ class PanelView(discord.ui.View):
         await report_failure(interaction, error)
 
 
-def panel_embeds(board: Leaderboard) -> list[discord.Embed]:
+def panel_embeds(
+    board: Leaderboard, *, community_builder_role_id: int | None = None
+) -> list[discord.Embed]:
     """The panel as it looks with these numbers: how it works, then the top inviters."""
     bullet = "\N{BULLET}"
+    description = (
+        "Click **Send an invitation** to get a personal invite link for someone you'd like "
+        "to bring here. I'll also DM you an invitation you can forward to them. "
+        "When they join with it, it counts for you.\n\n"
+        f"{bullet} Each link is for one person, and works for {INVITATION_LIFETIME.days} days.\n"
+        f"{bullet} You can have up to {MAX_WAITING_INVITATIONS} invitations waiting at a time.\n"
+        f"{bullet} **My invitations** shows who you've invited and who has joined, "
+        "and lets you cancel an invitation.\n"
+        f"{bullet} **Leaderboard** shows how many invitations every member has sent."
+    )
+    if community_builder_role_id is not None:
+        # A role mentioned in an embed shows its name, and pings nobody.
+        description += (
+            f"\n{bullet} Once more than {COMMUNITY_BUILDER_THRESHOLD} people have joined with your "
+            f"invitations, you get the <@&{community_builder_role_id}> role."
+        )
     intro = discord.Embed(
         title="\N{ENVELOPE} Invite your friends",
-        description=(
-            "Click **Send an invitation** to get a personal invite link for someone you'd like "
-            "to bring here. I'll also DM you an invitation you can forward to them. "
-            "When they join with it, it counts for you.\n\n"
-            f"{bullet} Each link is for one person, and works for {INVITATION_LIFETIME.days} days.\n"
-            f"{bullet} You can have up to {MAX_WAITING_INVITATIONS} invitations waiting at a time.\n"
-            f"{bullet} **My invitations** shows who you've invited and who has joined, "
-            "and lets you cancel an invitation.\n"
-            f"{bullet} **Leaderboard** shows how many invitations every member has sent."
-        ),
+        description=description,
         colour=discord.Colour.blurple(),
     )
     top = discord.Embed(
@@ -139,7 +149,10 @@ class Panel:
             self._looked_for_old_panels = True
 
         request = GetLeaderboardRequest(guild_id=channel.guild.id, limit=PANEL_TOP)
-        embeds = panel_embeds(await self._client.use_cases.get_leaderboard.execute(request))
+        embeds = panel_embeds(
+            await self._client.use_cases.get_leaderboard.execute(request),
+            community_builder_role_id=self._client.community_builder_role_id,
+        )
 
         if self._message is not None and change is _Change.REDRAW:
             try:

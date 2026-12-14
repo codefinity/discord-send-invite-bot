@@ -9,6 +9,7 @@ This Discord bot lets members invite people to your server, and keeps a record o
 3. The bot also DMs the member a ready-made invitation for that person: "You're invited to join <server> on Discord!", with who it's from, the link, and when it expires. The member forwards it in Discord, or copies it into a text message or any other app. (The bot can't DM the person being invited itself: Discord only lets bots message people who are in a server with them.)
 4. When someone joins the server with the link, the bot records the join against the member and deletes the link, so nobody else can use it. It posts "🎉 @NewMember just joined, invited by @Member!" in the invite channel, and moves the panel below it.
 5. The panel's leaderboard updates whenever an invitation is sent or cancelled, and whenever someone joins.
+6. Once more than 20 people have joined with a member's invitations, the bot gives the member the **Community Builder** role, and says so in the announcement.
 
 Everything is done with buttons, popups and menus: there are no commands to type.
 
@@ -29,14 +30,15 @@ Everything is done with buttons, popups and menus: there are no commands to type
 - Members who join with a link the bot didn't make, such as one an admin created, aren't counted for anyone.
 - A member who joins and then leaves still counts for their inviter.
 - If an admin deletes an invitation's link in Discord, the invitation is cancelled.
+- The bot gives the Community Builder role only once. If an admin takes it away, the bot doesn't give it back. It never takes the role away itself.
 
 ## What the bot stores
 
-The bot keeps a small SQLite database with one row for each invitation. Each row holds the server's ID, the inviter's user ID, the name the inviter typed for the person they invited, the link's code, when it was sent and when it expires, and what became of it: the user ID of the member who joined with it and when, or when it was cancelled. Rows are kept for good. Only the inviter ever sees the name they typed. The bot does not store messages.
+The bot keeps a small SQLite database with one row for each invitation, and one for each member it gave the Community Builder role. Each row holds the server's ID, the inviter's user ID, the name the inviter typed for the person they invited, the link's code, when it was sent and when it expires, and what became of it: the user ID of the member who joined with it and when, or when it was cancelled. The Community Builder rows hold the server's ID, the member's user ID, and when the bot gave the role. Rows are kept for good. Only the inviter ever sees the name they typed. The bot does not store messages.
 
 ## Getting started
 
-1. [Configure](docs/Configure.md): create the bot in Discord, invite it to your server, set up the invite channel and fill in the `.env` file.
+1. [Configure](docs/Configure.md): create the bot in Discord, invite it to your server, set up the invite channel and the Community Builder role, and fill in the `.env` file.
 2. [Install](docs/Install.md): install the bot on your own computer and run it there.
 3. [Deploy](docs/Deploy.md): run the bot as a service on an Ubuntu 20.04.6 LTS server.
 

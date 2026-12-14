@@ -8,7 +8,9 @@ from datetime import datetime
 from bot.core.domain.invitation import utc_now
 from bot.core.ports.driven.invitation_repository import InvitationRepository
 from bot.core.ports.driven.invite_platform import InvitePlatform
+from bot.core.ports.driven.member_roles import MemberRoles
 from bot.core.ports.driving.commands.housekeeping import ReconcileInvitationsUseCase
+from bot.core.use_cases.community_builders import award_community_builders
 from bot.core.use_cases.used_links import check_links, close_used_invitation
 
 log = logging.getLogger(__name__)
@@ -20,13 +22,17 @@ class ReconcileInvitations(ReconcileInvitationsUseCase):
         *,
         platform: InvitePlatform,
         repository: InvitationRepository,
+        roles: MemberRoles,
         invite_channel_id: int,
+        community_builder_role_id: int | None,
         lock: asyncio.Lock,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._platform = platform
         self._repository = repository
+        self._roles = roles
         self._invite_channel_id = invite_channel_id
+        self._community_builder_role_id = community_builder_role_id  # None: nobody is given it
         self._lock = lock  # shared with RecordJoin, so a join is not handled halfway through
         self._clock = clock
 
@@ -54,6 +60,16 @@ class ReconcileInvitations(ReconcileInvitationsUseCase):
                 await self._carry_on(
                     invitation.code, self._repository.mark_cancelled(invitation.code, at=now)
                 )
+            # Everyone who has earned the role and not been given it yet: joins
+            # recorded above, joins from before the role was configured, and
+            # members the bot could not give it to at the time.
+            await award_community_builders(
+                self._roles,
+                self._repository,
+                role_id=self._community_builder_role_id,
+                guild_id=guild_id,
+                at=now,
+            )
 
     @staticmethod
     async def _carry_on(code: str, work: Awaitable[object]) -> None:

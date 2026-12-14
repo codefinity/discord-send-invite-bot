@@ -1,6 +1,6 @@
 import pytest
 
-from tests.fakes import FakeClock, FakePlatform, FakeRepository
+from tests.fakes import FakeClock, FakePlatform, FakeRepository, FakeRoles
 
 
 @pytest.fixture
@@ -16,3 +16,8 @@ def platform(clock) -> FakePlatform:
 @pytest.fixture
 def repository() -> FakeRepository:
     return FakeRepository()
+
+
+@pytest.fixture
+def roles() -> FakeRoles:
+    return FakeRoles()

@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-This is a Discord bot that lets members send personal invite links and records who joined with them, written in Python. It follows the architecture of the sibling project `discord-create-new-channel-bot`. All six features in `docs/Features.md` are built and tested against fakes, but the bot has not yet been run against a live Discord server. The specification lives in `docs/`, and you should read it before you design anything:
+This is a Discord bot that lets members send personal invite links and records who joined with them, and gives the Community Builder role to members with more than 20 joins, written in Python. It follows the architecture of the sibling project `discord-create-new-channel-bot`. All seven features in `docs/Features.md` are built and tested against fakes, but the bot has not yet been run against a live Discord server. The specification lives in `docs/`, and you should read it before you design anything:
 
 - `docs/Features.md`: the behaviour the bot must have, and the open questions.
 - `docs/Architecture.md`: the hexagonal design you must follow, and how the bot works out who joined.
 - `docs/Technology.md`: the stack (Python, discord.py, aiosqlite, SQLite, python-dotenv, pytest).
-- `docs/Documents.md`: the user docs required. They are written: `README.md` (at the root), `docs/Configure.md` (Discord setup, permissions, `.env`), `docs/Install.md` (run locally) and `docs/Deploy.md` (systemd service on Ubuntu 20.04.6). Keep them in step when behaviour, settings or permissions change. The invite link in Configure.md encodes the server-wide permissions as the integer 84993; Manage Channel is granted on the invite channel only.
+- `docs/Documents.md`: the user docs required. They are written: `README.md` (at the root), `docs/Configure.md` (Discord setup, permissions, `.env`), `docs/Install.md` (run locally) and `docs/Deploy.md` (systemd service on Ubuntu 20.04.6). Keep them in step when behaviour, settings or permissions change. The invite link in Configure.md encodes the server-wide permissions as the integer 268520449 (84993, plus Manage Roles for the Community Builder role); Manage Channel is granted on the invite channel only.
 
 ## Commands
 
@@ -31,20 +31,23 @@ If a conda or other virtualenv is active, uv warns that `VIRTUAL_ENV` doesn't ma
 
 ```
 bot/core/domain/                  invitation.py (Invitation, InvitationStatus, lifetime, waiting limit, names),
-                                  leaderboard.py (InviterCounts, rank_inviters), errors.py (DomainError types)
+                                  leaderboard.py (InviterCounts, rank_inviters), errors.py (DomainError types),
+                                  community_builder.py (COMMUNITY_BUILDER_THRESHOLD, earns_community_builder)
 bot/core/ports/driving/commands/  invitations.py (SendInvitation, CancelInvitation),
                                   housekeeping.py (RecordJoin, RecordDeletedLink, ReconcileInvitations)
 bot/core/ports/driving/queries/   invitations.py (GetInviteAllowance, ListMyInvitations), leaderboard.py (GetLeaderboard)
-bot/core/ports/driven/            InvitationRepository, InvitePlatform
+bot/core/ports/driven/            InvitationRepository, InvitePlatform, MemberRoles (+ RoleRefused)
 bot/core/use_cases/commands/      one folder per command, implementing its port
 bot/core/use_cases/queries/       one folder per query, implementing its port
 bot/core/use_cases/invite_rules.py  require_invite_channel / require_room_for_invitation (SendInvitation and GetInviteAllowance)
 bot/core/use_cases/used_links.py    check_links / close_used_invitation (RecordJoin and ReconcileInvitations)
+bot/core/use_cases/community_builders.py  award_community_builders (RecordJoin and ReconcileInvitations)
 bot/adapters/driving/discord/     client.py (event handlers), use_cases.py (UseCases container given to the client),
-                                  permissions.py (why the bot lacks a permission in the invite channel)
+                                  permissions.py (why the bot lacks a permission in the invite channel,
+                                  role_problems: why it can't give the Community Builder role)
 bot/adapters/driving/discord/ui/  panel.py (PanelView, Panel), send_invitation.py, my_invitations.py, leaderboard.py,
                                   joins.py, messages.py (replies; explain() maps every DomainError to text)
-bot/adapters/driven/discord/      invite_platform.py (InvitePlatform)
+bot/adapters/driven/discord/      invite_platform.py (InvitePlatform), member_roles.py (MemberRoles)
 bot/adapters/driven/sqlite/       invitation_repository.py (InvitationRepository), dbscript.sql
 main.py                           composition root: reads .env, build_use_cases() wires everything, starts the client
 tests/                            fakes.py (fake ports and FakeClock) + conftest.py; one test file per feature group;
@@ -87,12 +90,14 @@ Discord does not say which invite a new member used. The design in `docs/Archite
 - **Expired is computed, never stored.** The database stores `waiting`, `joined` or `cancelled`; `Invitation.status_at(now)` returns `EXPIRED` for a waiting invitation past `expires_at`. `Invitation` refuses a stored `EXPIRED`.
 - **Ranking** (`rank_inviters`): by joined, then sent, then member ID for a stable order; equal numbers share a rank (1, 2, 2, 4); members with nothing sent are left out.
 - **Bots don't count**: `on_member_join` skips them.
+- **Community Builder** (`domain/community_builder.py`): more than 20 joins (`COMMUNITY_BUILDER_THRESHOLD = 20`, so the 21st join earns it). Joins with an unknown member count. The role is given once and recorded in `community_builders`; an admin taking it away is final. `award_community_builders` gives the role, *then* records it, so a failure (member left, `RoleRefused`) leaves no row and is retried. It never raises, so a role problem never loses a join. `RecordJoin` awards only the join's inviter(s), including in the ambiguous branch; `ReconcileInvitations` awards everyone who earned it (backfill at start-up). `COMMUNITY_BUILDER_ROLE_ID` unset means the feature is off.
 - **Open questions** are in `docs/Features.md` (members who leave or rejoin, a separate landing channel). Ask the user instead of guessing.
 
 ## discord.py details that matter here
 
 - `on_member_join` needs the **Server Members Intent**, which is privileged: it must be turned on in the Developer Portal. `main.main` turns `PrivilegedIntentsRequired` into a clear message. `on_invite_delete` needs the `invites` intent (not privileged).
 - Listing a channel's invites (`channel.invites()`) and deleting an invite both need **Manage Channels** on that channel; creating one needs **Create Instant Invite**. `on_ready` logs any permission the bot lacks in the invite channel, and what takes each away (`permission_problems` in `adapters/driving/discord/permissions.py`, which also holds `REQUIRED_PERMISSIONS`). The usual cause is a channel or category that denies a permission to @everyone: that applies to the bot too, despite its role's server-wide permissions, unless the bot's role is allowed it in the channel. Discord also takes Embed Links away whenever Send Messages is missing. A `Forbidden` during housekeeping is logged as one line pointing at that error, not a traceback.
+- Giving a role needs **Manage Roles** (server-wide; channel overrides don't affect it) and the role must be **below the bot's highest role** and not managed by an integration. `role_problems` checks these in `on_ready`. `DiscordMemberRoles` turns `Forbidden` into `RoleRefused` and a missing member into `False`. The announcement mentions the role as `<@&id>` without pinging it (allowed mentions list users only); the panel mentions it in an embed, which never pings.
 - Discord answers error code **30016** when a server has as many invites as it allows (1000); `DiscordInvitePlatform` turns it into `ServerInviteLimitReached`.
 - The panel (`PanelView`, fixed custom IDs `invites:send`, `invites:mine`, `invites:leaderboard`) is a persistent view registered once in `setup_hook`. `_post` stops the copy it sends, so discord.py does not keep one view in memory per message. `Panel` recognises its old panels by the `invites:send` custom ID.
 - `Panel.update` never raises, and coalesces: changes asked for while one is being made are made together afterwards (`to_bottom` wins over a redraw).
@@ -103,9 +108,9 @@ Discord does not say which invite a new member used. The design in `docs/Archite
 
 ## Database schema
 
-The schema is in `bot/adapters/driven/sqlite/dbscript.sql`, and `SqliteInvitationRepository.open` runs it on every start-up. It has one table, `invitations`, keyed by the link's code, with one row per invitation, kept for good. Timestamps are UTC text in `CURRENT_TIMESTAMP`'s format (`'2026-12-14 18:30:00'`), written by the repository (`_to_db`), so they compare correctly as text; second precision. CHECK constraints keep the row consistent (`closed_at` set exactly when not waiting, `joined_member_id` only when joined). The script uses `IF NOT EXISTS` throughout, so running it again is harmless, but changing a table or index in it does not alter an existing database. It sticks to SQL that Postgres also accepts.
+The schema is in `bot/adapters/driven/sqlite/dbscript.sql`, and `SqliteInvitationRepository.open` runs it on every start-up. It has two tables: `invitations`, keyed by the link's code, with one row per invitation, and `community_builders`, keyed by (guild_id, member_id), one row per member the bot gave the role (inserted with `ON CONFLICT DO NOTHING`). Rows are kept for good. Timestamps are UTC text in `CURRENT_TIMESTAMP`'s format (`'2026-12-14 18:30:00'`), written by the repository (`_to_db`), so they compare correctly as text; second precision. CHECK constraints keep the row consistent (`closed_at` set exactly when not waiting, `joined_member_id` only when joined). The script uses `IF NOT EXISTS` throughout, so running it again is harmless, but changing a table or index in it does not alter an existing database. It sticks to SQL that Postgres also accepts.
 
 ## Configuration and deployment
 
-- Settings come from `.env` (ignored by git): `DISCORD_TOKEN`, `INVITE_CHANNEL_ID` (parsed by `main.parse_channel_id`), and optionally `DATABASE_PATH` (default `bot.db`). `.env.example` documents them.
+- Settings come from `.env` (ignored by git): `DISCORD_TOKEN`, `INVITE_CHANNEL_ID` (parsed by `main.parse_channel_id`), and optionally `COMMUNITY_BUILDER_ROLE_ID` (`main.parse_optional_role_id`; blank means no role is given) and `DATABASE_PATH` (default `bot.db`). `.env.example` documents them.
 - The deployment target is **Ubuntu 20.04.6 LTS** (see `docs/Documents.md`). Ubuntu 20.04's system Python is 3.8, much older than the 3.14 this project requires, so the deployment instructions provision Python through uv (`uv python install`) and not through apt.

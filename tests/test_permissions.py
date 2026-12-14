@@ -1,9 +1,13 @@
-"""Explaining why the bot lacks a permission in the invite channel."""
+"""Explaining why the bot lacks a permission in the invite channel, or can't give the Community Builder role."""
 
 import discord
 import pytest
 
-from bot.adapters.driving.discord.permissions import REQUIRED_PERMISSIONS, permission_problems
+from bot.adapters.driving.discord.permissions import (
+    REQUIRED_PERMISSIONS,
+    permission_problems,
+    role_problems,
+)
 
 ALL_NEEDED = discord.Permissions(**dict.fromkeys(REQUIRED_PERMISSIONS, True))
 SERVER_WIDE = discord.Permissions(**{**dict.fromkeys(REQUIRED_PERMISSIONS, True), "manage_channels": False})
@@ -100,3 +104,74 @@ def test_a_channel_the_bot_cannot_view_takes_everything():
 def test_every_permission_gets_a_reason(flag):
     [line] = permission_problems(FakeChannel(without(flag)), FakeMember(guild_permissions=without(flag)))
     assert line.startswith(REQUIRED_PERMISSIONS[flag] + ": ")
+
+
+# --- Giving the Community Builder role ----------------------------------------
+
+
+class RankedRole:
+    """A role in the server's list: a higher position is higher in Server Settings > Roles."""
+
+    def __init__(self, name: str, position: int, *, managed: bool = False) -> None:
+        self.name = name
+        self.position = position
+        self.managed = managed
+
+    def is_default(self) -> bool:
+        return self.position == 0
+
+    def __le__(self, other: "RankedRole") -> bool:
+        return self.position <= other.position
+
+
+class RoleGuild:
+    owner_id = 1
+
+    def __init__(self, *roles: RankedRole, self_role: RankedRole | None = None) -> None:
+        self._roles = {role.position: role for role in roles}
+        self.self_role = self_role
+
+    def get_role(self, role_id: int):
+        return self._roles.get(role_id)  # a role's ID is its position here
+
+
+class BotMember:
+    id = 2
+
+    def __init__(self, top_role: RankedRole, *, manage_roles: bool = True) -> None:
+        self.top_role = top_role
+        self.guild_permissions = discord.Permissions(manage_roles=manage_roles)
+
+
+BUILDER = RankedRole("Community Builder", 3)
+ABOVE = RankedRole("InviteBot", 5)
+BELOW = RankedRole("InviteBot", 2)
+
+
+def test_no_role_problems_when_the_bot_can_give_it():
+    assert role_problems(RoleGuild(BUILDER, ABOVE, self_role=ABOVE), BotMember(ABOVE), 3) == []
+
+
+def test_a_role_id_that_is_not_a_role():
+    [problem] = role_problems(RoleGuild(ABOVE), BotMember(ABOVE), 3)
+    assert "no role with ID 3" in problem
+
+
+def test_the_bot_needs_manage_roles_and_a_higher_role():
+    found = role_problems(
+        RoleGuild(BUILDER, BELOW, self_role=BELOW), BotMember(BELOW, manage_roles=False), 3
+    )
+    assert len(found) == 2
+    assert "Manage Roles" in found[0]
+    assert "drag 'InviteBot' above 'Community Builder'" in found[1]
+
+
+def test_a_role_at_the_same_place_cannot_be_given():
+    found = role_problems(RoleGuild(BUILDER, self_role=BUILDER), BotMember(BUILDER), 3)
+    assert ["is not above" in problem for problem in found] == [True]
+
+
+def test_a_role_that_belongs_to_an_integration_cannot_be_given():
+    boost = RankedRole("Server Booster", 3, managed=True)
+    [problem] = role_problems(RoleGuild(boost, ABOVE), BotMember(ABOVE), 3)
+    assert "belongs to Discord or an integration" in problem

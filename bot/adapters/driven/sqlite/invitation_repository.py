@@ -1,4 +1,4 @@
-"""Stores invitations in SQLite (driven adapter for the InvitationRepository port)."""
+"""Stores invitations, and who was given the Community Builder role, in SQLite (driven adapter for the InvitationRepository port)."""
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -140,6 +140,21 @@ class SqliteInvitationRepository(InvitationRepository):
             " WHERE code = ? AND status = 'waiting'",
             (_to_db(at), code),
         )
+
+    async def list_community_builders(self, guild_id: int) -> set[int]:
+        async with self._db.execute(
+            "SELECT member_id FROM community_builders WHERE guild_id = ?", (guild_id,)
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return {member_id for (member_id,) in rows}
+
+    async def add_community_builder(self, guild_id: int, member_id: int, *, at: datetime) -> None:
+        await self._db.execute(
+            "INSERT INTO community_builders (guild_id, member_id, given_at) VALUES (?, ?, ?)"
+            " ON CONFLICT (guild_id, member_id) DO NOTHING",
+            (guild_id, member_id, _to_db(at)),
+        )
+        await self._db.commit()
 
     async def _close(self, sql: str, parameters: Iterable[Any]) -> bool:
         """Run an UPDATE that only changes a waiting invitation, and return whether it did."""

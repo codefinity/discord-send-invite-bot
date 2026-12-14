@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 
+from bot.adapters.driving.discord.ui.joins import join_announcement
 from bot.adapters.driving.discord.ui.leaderboard import (
     NOBODY_YET,
     leaderboard_embed,
@@ -16,6 +17,7 @@ from bot.adapters.driving.discord.ui.my_invitations import invitation_line, summ
 from bot.adapters.driving.discord.ui.panel import panel_embeds
 from bot.core.domain.errors import InvitationNotWaiting, NotInInviteChannel
 from bot.core.domain.invitation import InvitationStatus
+from bot.core.ports.driving.commands.housekeeping import RecordedJoin
 from bot.core.ports.driving.queries.invitations import InvitationSummary, MyInvitations
 from bot.core.ports.driving.queries.leaderboard import Leaderboard, LeaderboardEntry
 from tests.fakes import NOW
@@ -108,3 +110,21 @@ def test_explain_names_the_invite_channel_and_the_reason_an_invitation_cannot_be
     assert "already joined" in explain(InvitationNotWaiting(InvitationStatus.JOINED))
     assert "expired" in explain(InvitationNotWaiting(InvitationStatus.EXPIRED))
     assert "already cancelled" in explain(InvitationNotWaiting(InvitationStatus.CANCELLED))
+
+
+def test_the_panel_mentions_the_community_builder_role_only_when_there_is_one():
+    intro, _ = panel_embeds(board())
+    assert "role" not in intro.description
+    intro, _ = panel_embeds(board(), community_builder_role_id=500)
+    assert intro.description.endswith(
+        "Once more than 20 people have joined with your invitations, you get the <@&500> role."
+    )
+
+
+def test_the_join_announcement_names_the_inviter_and_any_role_they_earned():
+    joined = RecordedJoin(member_id=300, inviter_id=100, inviter_joined=21)
+    text = "🎉 <@300> just joined, invited by <@100>! That's 21 members who joined with <@100>'s invitations."
+    assert join_announcement(joined, community_builder_role_id=500) == text
+
+    earned = RecordedJoin(member_id=300, inviter_id=100, inviter_joined=21, became_community_builder=True)
+    assert join_announcement(earned, community_builder_role_id=500) == text + "\n🏅 That makes <@100> a <@&500>!"

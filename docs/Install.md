@@ -5,7 +5,7 @@ This guide installs the bot on your own computer and runs it there, to try it ou
 ## What you need
 
 - A computer running Windows, macOS or Linux, with an internet connection.
-- The bot set up in Discord, as described in [Configure](Configure.md), steps 1 to 3.
+- The bot set up in Discord, as described in [Configure](Configure.md), steps 1 to 4.
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.14 and the bot's libraries. You don't need to install Python yourself.
 
 ## 1. Install uv
@@ -60,7 +60,7 @@ cp .env.example .env               # macOS or Linux
 Copy-Item .env.example .env        # Windows PowerShell
 ```
 
-Then fill in the values, as described in [Configure](Configure.md#4-fill-in-the-env-file).
+Then fill in the values, as described in [Configure](Configure.md#5-fill-in-the-env-file).
 
 ## 5. Run the bot
 

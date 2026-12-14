@@ -8,6 +8,7 @@ from bot.core.domain.invitation import Invitation, InvitationStatus
 from bot.core.domain.leaderboard import InviterCounts
 from bot.core.ports.driven.invitation_repository import InvitationRepository
 from bot.core.ports.driven.invite_platform import InviteLink, InvitePlatform
+from bot.core.ports.driven.member_roles import MemberRoles
 
 GUILD_ID = 1
 OTHER_GUILD_ID = 2
@@ -17,6 +18,7 @@ INVITER_ID = 100
 OTHER_INVITER_ID = 101
 NEWCOMER_ID = 300
 OTHER_NEWCOMER_ID = 301
+COMMUNITY_BUILDER_ROLE_ID = 500
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 
 
@@ -80,9 +82,31 @@ class FakePlatform(InvitePlatform):
         self.links[code]["uses"] += 1
 
 
+class FakeRoles(MemberRoles):
+    """Discord's roles: who has been given which, and who is not in the server."""
+
+    def __init__(self) -> None:
+        self.given: list[tuple[int, int, int]] = []  # (guild_id, member_id, role_id), in order
+        self.absent: set[int] = set()  # members who are not in the server
+        self.error: Exception | None = None
+
+    async def add_role(self, *, guild_id, member_id, role_id):
+        if self.error is not None:
+            raise self.error
+        if member_id in self.absent:
+            return False
+        if (guild_id, member_id, role_id) not in self.given:
+            self.given.append((guild_id, member_id, role_id))
+        return True
+
+    def members_given(self) -> list[int]:
+        return [member_id for _, member_id, _ in self.given]
+
+
 class FakeRepository(InvitationRepository):
     def __init__(self) -> None:
         self.invitations: dict[str, Invitation] = {}
+        self.community_builders: dict[tuple[int, int], datetime] = {}  # (guild, member) -> given at
         self.add_error: Exception | None = None
 
     async def add(self, invitation):
@@ -130,6 +154,12 @@ class FakeRepository(InvitationRepository):
 
     async def mark_cancelled(self, code, *, at):
         return self._close(code, status=InvitationStatus.CANCELLED, closed_at=at)
+
+    async def list_community_builders(self, guild_id):
+        return {member_id for guild, member_id in self.community_builders if guild == guild_id}
+
+    async def add_community_builder(self, guild_id, member_id, *, at):
+        self.community_builders.setdefault((guild_id, member_id), at)
 
     def _close(self, code, **changes) -> bool:
         invitation = self.invitations.get(code)

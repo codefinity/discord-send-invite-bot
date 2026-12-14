@@ -52,3 +52,14 @@ CREATE INDEX IF NOT EXISTS ix_invitations_inviter
 CREATE INDEX IF NOT EXISTS ix_invitations_waiting
     ON invitations (guild_id, expires_at)
     WHERE status = 'waiting';
+
+-- One row for each member the bot gave the Community Builder role, for
+-- bringing more than 20 people into the server. The bot gives the role only
+-- once: if an admin takes it away, it is not given back. A member the bot
+-- could not give it to has no row, so the bot tries again later.
+CREATE TABLE IF NOT EXISTS community_builders (
+    guild_id   BIGINT    NOT NULL,                     -- Discord server ID
+    member_id  BIGINT    NOT NULL,                     -- the member given the role
+    given_at   TIMESTAMP NOT NULL,
+    PRIMARY KEY (guild_id, member_id)
+);

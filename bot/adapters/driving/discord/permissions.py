@@ -1,4 +1,5 @@
-"""Working out why the bot lacks a permission in the invite channel, so the log can say what to change.
+"""Working out why the bot lacks a permission in the invite channel, or can't give the
+Community Builder role, so the log can say what to change.
 
 Discord works out a member's permissions in a channel in this order: what
 their roles have server-wide; then the channel's overrides for @everyone;
@@ -37,6 +38,28 @@ def bot_role_name(guild: discord.Guild, me: discord.Member) -> str:
     """The role to allow the permissions to: the one Discord made for the bot, if it still exists."""
     role = guild.self_role or me.top_role
     return role.name
+
+
+def role_problems(guild: discord.Guild, me: discord.Member, role_id: int) -> list[str]:
+    """Return a line for each reason the bot can't give members the role (none if it can)."""
+    role = guild.get_role(role_id)
+    if role is None:
+        return [f"the server has no role with ID {role_id}: check COMMUNITY_BUILDER_ROLE_ID in .env"]
+    if role.is_default() or role.managed:
+        return [f"nobody can give {role.name!r}: it belongs to Discord or an integration"]
+    problems = []
+    if not me.guild_permissions.manage_roles:
+        problems.append(
+            f"the bot's roles don't have Manage Roles: in Server Settings > Roles, "
+            f"turn it on for {bot_role_name(guild, me)!r}"
+        )
+    # Discord lets a member give only the roles below their highest role.
+    if me.top_role <= role and me.id != guild.owner_id:
+        problems.append(
+            f"the bot's highest role {me.top_role.name!r} is not above {role.name!r}: "
+            f"in Server Settings > Roles, drag {bot_role_name(guild, me)!r} above {role.name!r}"
+        )
+    return problems
 
 
 def _why_missing(

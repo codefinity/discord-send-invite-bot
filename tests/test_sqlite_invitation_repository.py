@@ -176,3 +176,24 @@ def test_the_database_refuses_an_impossible_row(tmp_path):
     run(path, lambda repository: repository.add(invitation()))
     with sqlite3.connect(path) as db, pytest.raises(sqlite3.IntegrityError):
         db.execute("UPDATE invitations SET status = 'joined'")  # joined, but with no closed_at
+
+
+def test_records_who_was_given_the_community_builder_role_once(tmp_path):
+    path = tmp_path / "bot.db"
+
+    async def give(repository):
+        await repository.add_community_builder(GUILD_ID, INVITER_ID, at=NOW)
+        await repository.add_community_builder(GUILD_ID, INVITER_ID, at=NOW + timedelta(days=1))
+        await repository.add_community_builder(99, OTHER_INVITER_ID, at=NOW)
+
+    async def read(repository):
+        return await repository.list_community_builders(GUILD_ID)
+
+    run(path, give)
+    # Kept when the bot restarts, and per server.
+    assert run(path, read) == {INVITER_ID}
+    with sqlite3.connect(path) as db:
+        given_at = db.execute(
+            "SELECT given_at FROM community_builders WHERE member_id = ?", (INVITER_ID,)
+        ).fetchall()
+    assert given_at == [("2026-12-14 12:00:00",)]  # the first time

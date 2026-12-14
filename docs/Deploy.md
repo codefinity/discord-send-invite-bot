@@ -6,7 +6,7 @@ This guide runs the bot on an Ubuntu 20.04.6 LTS server as a systemd service. Th
 
 You need:
 
-- The bot set up in Discord, with its token and the invite channel's ID. See [Configure](Configure.md), steps 1 to 3.
+- The bot set up in Discord, with its token and the invite channel's ID. See [Configure](Configure.md), steps 1 to 4.
 - An Ubuntu 20.04.6 LTS server that you can reach over SSH with a user that can run `sudo`.
 - Outgoing internet access on the server. The bot connects out to Discord, so you don't need to open any incoming ports.
 
@@ -90,7 +90,7 @@ chmod 600 .env
 nano .env
 ```
 
-Fill in `DISCORD_TOKEN` and `INVITE_CHANNEL_ID`, as described in [Configure](Configure.md#4-fill-in-the-env-file).
+Fill in `DISCORD_TOKEN`, `INVITE_CHANNEL_ID` and `COMMUNITY_BUILDER_ROLE_ID`, as described in [Configure](Configure.md#5-fill-in-the-env-file).
 
 Also set `DATABASE_PATH=/opt/invitebot/bot.db`. This keeps the database outside the `app` folder, so it is safe when you replace the code.
 
@@ -199,7 +199,7 @@ Copy `bot-backup.db` somewhere off the server.
 
 | Problem | Cause and fix |
 |---|---|
-| `systemctl status` shows the service restarting again and again | The bot stops at start-up when a setting is wrong. Find the reason with `journalctl -u invitebot -n 50`, then see [Check the settings](Configure.md#5-check-the-settings). |
+| `systemctl status` shows the service restarting again and again | The bot stops at start-up when a setting is wrong. Find the reason with `journalctl -u invitebot -n 50`, then see [Check the settings](Configure.md#6-check-the-settings). |
 | The log says `Turn on the Server Members Intent` | Turn it on in the Developer Portal ([Configure](Configure.md), step 1.5), then restart the service. |
 | `systemctl status` shows `status=200/CHDIR` | The service can't enter its `WorkingDirectory`, so the bot never starts. The code must be in `/opt/invitebot/app`, as in step 3: the service file's `ProtectHome=yes` hides `/home` from the service, so code under `/home` can't run. Move the code there, repeat step 4 as the bot's user, and use the service file from step 7 unchanged. |
 | `systemctl status` shows `status=203/EXEC` | The service can't run `.venv/bin/python`. Usually `uv python install` and `uv sync` were run as another user, so `.venv` points to a Python that the bot's user can't reach. Delete `.venv` and repeat step 4 in the bot user's shell. |
@@ -208,6 +208,7 @@ Copy `bot-backup.db` somewhere off the server.
 | No panel appears in the invite channel | The bot can't post there. The log shows `Could not update the panel: the bot is missing a permission`. Allow Send Messages, Embed Links and Read Message History to the bot's role in the channel, then restart the bot. |
 | Members are told `I'm missing a permission I need for that` | The bot lacks Create Invite or Manage Channel in the invite channel. |
 | Members join with an invitation, but nothing is announced or counted | The bot lacks Manage Channel in the invite channel, so it can't see how often its links were used. The log shows `Could not record how ... joined`. |
+| A member has had more than 20 people join with their invitations, but doesn't have the Community Builder role | When the bot starts, its log says whether it can give the role, and what to change if it can't (`The bot can't give the Community Builder role`). Fix it as in [Configure](Configure.md), step 4, and restart the bot: it then gives the role to everyone who has earned it. The bot never gives the role back to someone an admin took it from. A member who wasn't in the server when they earned it gets it the next time the bot starts. |
 | A member gets no DM with their invitation | They don't accept DMs from the server's members. The bot's private reply tells them, and still holds the link. They can turn on **Direct Messages** in the server's **Privacy Settings**. |
 | Two panels appear | Another copy of the bot is running with the same token, perhaps on your computer. Stop it. |
 | `sudo` asks for the password for `invitebot` | You are still in the bot user's shell, and that user has no password and can't use `sudo`. Press Ctrl+C, type `exit`, and run the command again as your own user. |

@@ -23,6 +23,8 @@ class RecordedJoin:
     inviter_id: int
     inviter_joined: int
     """How many people have now joined with the inviter's invitations, this one included."""
+    became_community_builder: bool = False
+    """Whether this join earned the inviter the Community Builder role, and the bot gave it to them."""
 
 
 class RecordJoinUseCase(ABC):
@@ -34,6 +36,9 @@ class RecordJoinUseCase(ABC):
         join with an invitation's link. If several links were used since the
         last join, the bot cannot tell which one this member used: each counts
         as joined by someone unknown, and None is returned.
+
+        An inviter whose joins now number more than 20 is given the Community
+        Builder role, if one is configured.
         """
 
 
@@ -57,4 +62,9 @@ class ReconcileInvitationsUseCase(ABC):
         A waiting invitation whose link was used while the bot was offline counts
         as joined by someone unknown, and its link is deleted. One whose link
         was deleted in that time is cancelled.
+
+        Then every member who has earned the Community Builder role and not been
+        given it yet is given it, if a role is configured. That includes those
+        who earned it before the role was configured, and those the bot could
+        not give it to at the time.
         """

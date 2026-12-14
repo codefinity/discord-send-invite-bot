@@ -45,8 +45,18 @@ d. Discord does not tell a bot which invite link a member used. The bot counts h
 e. If links were used while the bot was offline, the bot finds them when it starts again. They count as joined in the same way, without the member's name.
 f. Members who join some other way (for example with a link an admin made) are not counted for anyone. Bots are never counted.
 
+## 7. The Community Builder role
+a. Once **more than 20** people have joined with a member's invitations, the bot gives the member the **Community Builder** role: with the 21st join. Every join counts, including those the bot recorded without the name of who joined (6d, 6e).
+b. The role is set in the .env file by its ID (`COMMUNITY_BUILDER_ROLE_ID`), so renaming it in Discord changes nothing. If it is not set, nobody is given a role, and the bot says so in its log when it starts.
+c. The announcement of the join that earns the role says so: "🏅 That makes @Member a @Community Builder!". The role is mentioned without pinging the members who have it. If the bot cannot tell who joined (6d), there is no announcement, but the role is still given.
+d. The bot gives the role once, and records in the database that it did. If an admin takes the role away, the bot does not give it back.
+e. If the bot cannot give the role (the member has left the server, the bot is not allowed to, or the role does not exist), it records nothing and tries again. When it starts, it gives the role to every member who has earned it and not been given it yet, including members who earned it before the role was set up.
+f. When it starts, the bot checks that it can give the role: that the role exists, that it has the Manage Roles permission, and that its own role is above the Community Builder role. If not, it says in its log what to change.
+g. The panel tells members about the role, when one is set.
+
 ## Open questions
 - Should a member who joins and then leaves the server still count for their inviter? They do now.
 - Should a member who rejoins (they were in the server before) count? They do now.
 - Should the links open a different channel, such as a welcome channel, instead of the invite channel?
+- Should the bot take the Community Builder role away again, for example if members who joined leave and the inviter drops to 20 or fewer? It doesn't now.
 - The limits (10 waiting invitations, 7 days, 15 invitations in My invitations, 10 inviters on the panel) are the developer's choices. Change them in the code if they do not suit the server (see Configure.md, Fixed settings).

@@ -19,6 +19,7 @@ from tests.fakes import (
     OTHER_GUILD_ID,
     OTHER_INVITER_ID,
     OTHER_NEWCOMER_ID,
+    FakeRoles,
     saved_invitation,
 )
 
@@ -27,7 +28,9 @@ def record_join_use_case(platform, repository, clock, lock=None):
     return RecordJoin(
         platform=platform,
         repository=repository,
+        roles=FakeRoles(),
         invite_channel_id=INVITE_CHANNEL_ID,
+        community_builder_role_id=None,
         lock=lock or asyncio.Lock(),
         clock=clock,
     )
@@ -42,7 +45,9 @@ def reconcile(platform, repository, clock):
     use_case = ReconcileInvitations(
         platform=platform,
         repository=repository,
+        roles=FakeRoles(),
         invite_channel_id=INVITE_CHANNEL_ID,
+        community_builder_role_id=None,
         lock=asyncio.Lock(),
         clock=clock,
     )
